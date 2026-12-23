@@ -8,9 +8,10 @@
 #   4. new connections from that bridge to THIS HOST are dropped (the containers need nothing here).
 # Everything else (the public internet) is forwarded as Docker does. Nothing else on the machine is touched.
 #
-#   sudo sh grove-firewall.sh            apply        sudo sh grove-firewall.sh --remove     take the rules out
-# DOCKER-USER rules do not survive a reboot. grove-firewall.service next to this file re-applies them before Docker starts:
-#   sudo cp grove-firewall.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable grove-firewall.service
+#   sudo sh grove-firewall.sh --persist   apply now AND keep them across reboots (copies itself to /etc/grove, installs grove-firewall.service, enables it)
+#   sudo sh grove-firewall.sh             apply for this boot only        sudo sh grove-firewall.sh --remove     take the rules out
+# DOCKER-USER rules do not survive a reboot; that is what --persist is for (the unit re-applies them before Docker starts).
+# Undo --persist:  sudo systemctl disable --now grove-firewall.service && sudo rm /etc/systemd/system/grove-firewall.service
 set -eu
 BRIDGE=br-grove-egress
 CHAIN=GROVE-EGRESS
@@ -18,6 +19,33 @@ PRIVATE="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.
 
 [ "$(id -u)" = 0 ] || { echo "grove-firewall: run as root (sudo sh $0)" >&2; exit 1; }
 command -v iptables >/dev/null || { echo "grove-firewall: iptables not found" >&2; exit 1; }
+
+if [ "${1:-}" = "--persist" ]; then
+    DEST=/etc/grove/grove-firewall.sh
+    command -v systemctl >/dev/null || { echo "grove-firewall: systemctl not found; run without --persist and re-apply it at boot yourself" >&2; exit 1; }
+    mkdir -p /etc/grove
+    [ "$(readlink -f "$0")" = "$DEST" ] || cp "$0" "$DEST"
+    chmod 0755 "$DEST"
+    cat > /etc/systemd/system/grove-firewall.service <<'UNIT'
+[Unit]
+Description=Grove: firewall for the reader's Docker network
+Before=docker.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /etc/grove/grove-firewall.sh
+ExecStop=/bin/sh /etc/grove/grove-firewall.sh --remove
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    systemctl daemon-reload
+    systemctl enable --now grove-firewall.service
+    echo "grove-firewall: installed as grove-firewall.service; the rules are in place and come back after a reboot"
+    exit 0
+fi
 
 remove() {
     for ipt in iptables ip6tables; do

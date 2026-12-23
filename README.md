@@ -60,7 +60,7 @@ nothing private.**
 Be honest with yourself about the limits. **On a single machine, the bare-metal walls rest on the host firewall and on user
 separation. That is weaker than separate virtual machines or containers on separate networks:** root can unload the nftables table,
 the rules hold only while they are loaded, and a mistake in them removes the wall. The Docker walls are stronger, but they too depend
-on `grove-firewall.sh` having been run (its rules do not survive a reboot unless you install the unit that ships next to it), and
+on `grove-firewall.sh` having been run (its rules do not survive a reboot unless you run it with `--persist`, which installs the unit that ships next to it), and
 iptables on the host is not where Docker Desktop on Windows or macOS filters container traffic: on those, only the reader's own checks
 and the internal networks hold. If the residents matter to you and you want the strongest separation, run the worker and the reader
 on their own machines (the pieces take plain environment variables), with the firewall on the router or the hypervisor.
@@ -76,22 +76,24 @@ the installer). Then:
 ```
 python3 -m venv ~/stonesage      # once (Windows PowerShell: py -m venv $HOME/stonesage)
 . ~/stonesage/bin/activate       # in every new terminal (Windows: & $HOME/stonesage/Scripts/Activate.ps1)
-pip install --upgrade "git+https://github.com/lottage/hearth@v0.1.0-rc.9" "git+https://github.com/lottage/grove@v0.1.0-rc.9"
+pip install --upgrade "git+https://github.com/lottage/hearth@v0.1.0-rc.10" "git+https://github.com/lottage/grove@v0.1.0-rc.10"
 python -m lodestone.installer --docker --with-garden
 docker compose up -d --build
 ```
 
 The firewall comes first. At a terminal the installer asks whether to apply it now (it needs root). In a script it does not ask:
 it writes `grove-firewall.sh` and `grove-firewall.service`, applies neither, and ends by printing the script's path and three
-commands: read it (`less`), apply it as root (`sudo sh`), then start the stack. Until the rules are in, the reader's network is
-open to your LAN, so do this before `docker compose up`. From the folder the installer wrote, as root:
+commands: read it (`less`), apply it as root (`sudo sh ... --persist`), then start the stack. Until the rules are in, the reader's
+network is open to your LAN, so do this before `docker compose up`. From the folder the installer wrote, as root:
 
 ```
-sudo sh ./grove-firewall.sh                                             # apply the rules now (read the script first)
-sudo install -D -m 0644 grove-firewall.sh /etc/grove/grove-firewall.sh  # the unit runs it from here
-sudo install -m 0644 grove-firewall.service /etc/systemd/system/grove-firewall.service
-sudo systemctl daemon-reload && sudo systemctl enable --now grove-firewall.service
+sudo sh ./grove-firewall.sh --persist    # apply the rules now AND keep them across reboots (read the script first)
 ```
+
+`--persist` is the whole sequence in one command: it copies the script to `/etc/grove/grove-firewall.sh`, installs
+`grove-firewall.service` into `/etc/systemd/system/`, runs `systemctl daemon-reload` and `systemctl enable --now` on it. Without
+`--persist` the rules apply for this boot only. To undo: `sudo systemctl disable --now grove-firewall.service`, then delete the unit
+file (stopping the unit takes the rules out).
 
 The unit re-applies the rules at every boot, before Docker starts, so they survive a reboot.
 
@@ -152,7 +154,7 @@ at the tag; for a release with published images it pulls them by version.
 ## Install on bare metal
 
 `sudo python -m lodestone.installer --apply --with-garden` (run it without `--apply` first to read the plan) adds, after the model
-engines: the users `grove` and `grovereader`; a virtual environment `/opt/grove/venv` with this package at v0.1.0-rc.9 (no dependencies:
+engines: the users `grove` and `grovereader`; a virtual environment `/opt/grove/venv` with this package at v0.1.0-rc.10 (no dependencies:
 the worker and the reader need only the standard library); `/etc/grove/worker.env` and `reader.env` (mode 600, root only); the units
 `grove-worker.service` and `grove-reader.service`; `/etc/grove/grove-nft.conf`, **written but loaded only if you passed
 `--apply-firewall`** (`sudo nft -f /etc/grove/grove-nft.conf`; remove with `nft delete table inet grove`); and the `grove` section and
@@ -163,7 +165,7 @@ not. If StoneSage runs on another machine, pass `--garden-stonesage-url http://<
 StoneSage must have the plugin in **its** environment too:
 
 ```
-pip install "grove @ git+https://github.com/lottage/grove@v0.1.0-rc.9"
+pip install "grove @ git+https://github.com/lottage/grove@v0.1.0-rc.10"
 ```
 
 ### What you need first

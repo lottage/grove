@@ -8,3 +8,9 @@ search:
 server:
   limiter: false
   image_proxy: false
+# These two engines reach their sites through Tor, which this container does not have: left on, every start logs their errors.
+engines:
+  - name: ahmia
+    disabled: true
+  - name: torch
+    disabled: true
